@@ -13,16 +13,30 @@ class HandoverBook:
     display: dict[str, list[dict]]
     issued: list[dict]
     mixed: list[dict]
+    cut: dict | None = None
 
     @classmethod
     def from_indexes(cls, book_id: str, show_id: str, display: dict[str, list[DisplayEntry]],
-                     captures: CaptureIndex) -> 'HandoverBook':
+                     captures: CaptureIndex, cut: dict | None = None) -> 'HandoverBook':
         return cls(
             book_id, show_id,
             {screen: [asdict(entry) for entry in entries] for screen, entries in display.items()},
             [record.view() for record in captures.issued],
             [record.view() for record in captures.mixed],
+            cut,
         )
+
+    def view(self) -> dict:
+        result = {
+            'book_id': self.book_id,
+            'show_id': self.show_id,
+            'display': self.display,
+            'issued': self.issued,
+            'mixed': self.mixed,
+        }
+        if self.cut is not None:
+            result['cut'] = self.cut
+        return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,3 +87,8 @@ class BookStore:
         if status == 'sealed':
             return BookRecord(show_id, book=HandoverBook(**contents))
         return BookRecord(show_id, pending=tuple(contents))
+
+    def has_for_show(self, show_id: str) -> bool:
+        return self.db.execute(
+            'SELECT 1 FROM handover_books WHERE show_id = ? LIMIT 1', (show_id,)
+        ).fetchone() is not None

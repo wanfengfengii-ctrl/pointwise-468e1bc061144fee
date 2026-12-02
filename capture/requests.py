@@ -4,6 +4,7 @@ from capture.issue import finalize_capture
 from capture.qualification import qualify_capture
 from capture.records import CaptureRecord, CaptureStore
 from display.trigger import read_press_evidence, record_press
+from handover.shift_cut import check_first_press
 from program.release import ShowBookStore
 
 
@@ -12,6 +13,7 @@ def request_capture(db: sqlite3.Connection, show_id: str, capture_id: str) -> Ca
     store = CaptureStore(db)
     record = store.find(capture_id)
     if record is None:
+        check_first_press(db, show_id)
         press = record_press(db, show_id, capture_id)
         record = store.create_pending(capture_id, show_id, press.press_id)
     elif record.show_id != show_id:

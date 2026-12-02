@@ -23,12 +23,13 @@ from frames.intake import intake
 from handover.books import BookStore
 from handover.close import close_show
 from handover.retrieve import read_book
+from handover.shift_cut import ShiftCutStore, open_shift_cut, read_shift_cut
 from program.drafts import require_text
 from program.release import ShowBookStore, release
 
 
 _SCHEMA_OWNERS = (FrameCatalog, ShowBookStore, ScreenStore, ReceiptLedger,
-                  SimulatedDisplay, PressStore, CaptureStore, BookStore)
+                  SimulatedDisplay, PressStore, CaptureStore, BookStore, ShiftCutStore)
 
 
 def _connect(database: str | Path) -> sqlite3.Connection:
@@ -67,8 +68,12 @@ def _post(db: sqlite3.Connection, path: str, body: dict) -> dict:
         return asdict(present(db, *_parameters(body, ('show_id', 'screen', 'frame_id', 'operation_id'))))
     if path == '/request':
         return request_capture(db, *_parameters(body, ('show_id', 'capture_id'))).view()
+    if path == '/shift-cut':
+        show_id, book_id, bounds = _parameters(body, ('show_id', 'book_id'), ('bounds',))
+        return open_shift_cut(db, show_id, book_id, bounds).view()
     if path == '/close':
-        return close_show(db, *_parameters(body, ('show_id', 'book_id'))).view()
+        outcome = close_show(db, *_parameters(body, ('show_id', 'book_id')))
+        return outcome.http_status, outcome.view()
     if path in ('/device/hold', '/device/release'):
         operation_id, = _parameters(body, ('operation_id',))
         device = SimulatedDisplay(db)
@@ -99,7 +104,10 @@ def _get(db: sqlite3.Connection, path: str, query: dict) -> dict | None:
         }
     if path == '/book':
         book_id, = _parameters(query, ('book_id',))
-        return asdict(read_book(db, book_id))
+        return read_book(db, book_id).view()
+    if path == '/shift-cut':
+        book_id, = _parameters(query, ('book_id',))
+        return read_shift_cut(db, book_id).view()
     raise KeyError('unknown_route')
 
 
@@ -158,7 +166,8 @@ class ShowHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             self._send(400, {'error': str(error)})
         else:
-            self._send(200, result)
+            status, result = result if isinstance(result, tuple) else (200, result)
+            self._send(status, result)
 
     def _send(self, status: int, result: dict | None) -> None:
         encoded = json.dumps(result, ensure_ascii=False).encode('utf-8')
